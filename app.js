@@ -1,7 +1,7 @@
 'use strict';
 /* Спорт-таймер — интервальный таймер (PWA). Без библиотек, данные хранятся только на телефоне. */
 (() => {
-  const APP_VERSION = '1.0.8';
+  const APP_VERSION = '1.0.9';
   const LS_SETTINGS = 'tmr.settings';
   const LS_TEMPLATES = 'tmr.templates';
 
@@ -735,7 +735,38 @@
   function updSummary() { const el = $('#sum'); if (el) el.innerHTML = summaryHTML(); }
 
   // ---------- Настройки ----------
+  // Проверка: сохранено ли приложение на телефоне для работы без интернета
+  const OFF_CORE = ['./', './index.html', './styles.css', './app.js'];
+  const OFF_EXTRA = ['./manifest.webmanifest', './sounds/short.wav', './sounds/long.wav', './fonts/onest-cyrillic-wght-normal.woff2',
+    './fonts/onest-latin-wght-normal.woff2', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-192.png', './icons/maskable-512.png'];
+  async function offlineStatus() {
+    const standalone = matchMedia('(display-mode: standalone)').matches;
+    const how = standalone ? '' : ' Сейчас открыто как вкладка Chrome — запускайте с иконки установленного приложения.';
+    try {
+      if (!('serviceWorker' in navigator) || !window.caches) return { ok: false, text: 'Этот браузер не умеет работать без интернета. Откройте в Chrome.' };
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (!reg || !reg.active) return { ok: false, text: 'Ещё не готово. Подержите приложение открытым с интернетом минуту и откройте заново.' + how };
+      const keys = (await caches.keys()).filter((k) => k.startsWith('sport-timer-'));
+      if (!keys.length) return { ok: false, text: 'Файлы не сохранены. Откройте приложение с интернетом, подождите минуту и закройте.' + how };
+      const c = await caches.open(keys.sort().pop());
+      const miss = [];
+      for (const f of OFF_CORE.concat(OFF_EXTRA)) if (!(await c.match(f, { ignoreSearch: true }))) miss.push(f.replace('./', '') || 'главная страница');
+      const coreMiss = miss.filter((f) => OFF_CORE.some((x) => x.replace('./', '') === f || (x === './' && f === 'главная страница')));
+      if (coreMiss.length) return { ok: false, text: `Не сохранены нужные файлы: ${coreMiss.join(', ')}. Проверьте, что они есть на GitHub.` };
+      if (miss.length) return { ok: true, warn: true, text: `Откроется без интернета, но не хватает: ${miss.join(', ')}. Загрузите эти файлы на GitHub.` };
+      return { ok: true, text: 'Готово: приложение откроется без интернета.' + how, warn: !standalone };
+    } catch (e) { return { ok: false, text: 'Не удалось проверить: ' + e.message }; }
+  }
+  function showOfflineStatus() {
+    offlineStatus().then((r) => {
+      const el = $('#offst');
+      if (!el) return;
+      const color = !r.ok ? 'var(--danger)' : r.warn ? 'var(--prep)' : 'var(--rest)';
+      el.innerHTML = `<span style="font-size:1.8rem;color:${color};flex:none">${!r.ok ? '✕' : r.warn ? '!' : '✓'}</span><div class="lbl" style="font-weight:600">${esc(r.text)}</div>`;
+    });
+  }
   function renderSettings() {
+    setTimeout(showOfflineStatus, 0);
     const segBtns = (key, opts) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button class="${S[key] == v ? 'on' : ''}" data-act="setOpt" data-k="${key}" data-v="${v}">${l}</button>`).join('')}</div>`;
     const sw = (label, key, hint) => row(label, switchHTML('S', key, S[key]), hint);
     const wlOk = 'wakeLock' in navigator;
@@ -776,6 +807,8 @@
           <div class="row row-col"><div class="lbl">Не гасить экран<small>${wlOk ? 'Поддерживается этим браузером' : 'Этот браузер не умеет удерживать экран. Откройте в Chrome'}</small></div>${segBtns('keepAwake', [['always', 'Всё время в приложении'], ['run', 'Только на тренировке']])}</div>
           ${sw('Спрашивать перед остановкой', 'confirmStop', 'Защита от случайного нажатия')}
         </div>
+        <div class="group-title">Работа без интернета</div>
+        <div class="group"><div class="row" id="offst"><div class="lbl">Проверяю…</div></div></div>
         <div class="group-title">Данные</div>
         <div class="group">
           <button class="btn-line" data-act="exportAll">${I('download')}<span>Сохранить копию в файл<small>Все таймеры и настройки · в «Загрузки»</small></span></button>
