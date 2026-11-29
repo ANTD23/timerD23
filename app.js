@@ -1,7 +1,7 @@
 'use strict';
 /* Спорт-таймер — интервальный таймер (PWA). Без библиотек, данные хранятся только на телефоне. */
 (() => {
-  const APP_VERSION = '1.1.5';
+  const APP_VERSION = '1.1.6';
   const LS_SETTINGS = 'tmr.settings';
   const LS_TEMPLATES = 'tmr.templates';
   const LS_LIBRARY = 'tmr.library';
@@ -674,9 +674,11 @@
     const addButton = folder
       ? `<button class="list-action" data-act="addReadyTimer">${I('folder')} Добавить таймер</button>` : '';
     const orderButton = timers.length > 1
-      ? `<button class="list-action" data-act="orderTimers">${I('order')} Порядок таймеров</button>` : '';
+      ? `<button class="list-action" data-act="orderTimers" aria-label="Порядок таймеров" title="Порядок таймеров">${I('stopwatch')} Таймеры</button>` : '';
     const orderFoldersButton = !folder && F.length > 1
-      ? `<button class="list-action" data-act="orderFolders">${I('order')} Порядок папок</button>` : '';
+      ? `<button class="list-action" data-act="orderFolders" aria-label="Порядок папок" title="Порядок папок">${I('folder')} Папки</button>` : '';
+    const orderActions = orderButton || orderFoldersButton
+      ? `<div class="order-actions" role="group" aria-label="Сортировка">${I('order')}${orderButton}${orderFoldersButton}</div>` : '';
     const folders = folder ? '' : F.map((f) => folderCard(f)).join('');
     const header = folder
       ? `<button class="icon-btn" data-act="back" aria-label="К списку таймеров">${I('back')}</button><h1>${esc(folder.name)}</h1>
@@ -686,7 +688,7 @@
     const empty = folder ? 'Папка пуста.' : 'Пока нет ни одного таймера. Нажмите «Новый таймер».';
     app.innerHTML = `<div class="screen">
       <header class="topbar">${header}</header>
-      <main class="list">${addButton}${orderButton}${orderFoldersButton}${folders}${cards || (folders ? '' : `<div class="empty">${empty}</div>`)}</main>
+      <main class="list">${addButton}${orderActions}${folders}${cards || (folders ? '' : `<div class="empty">${empty}</div>`)}</main>
       <div class="fab-wrap"><button class="fab" data-act="new">${I('plus')} Новый таймер</button></div>
     </div>`;
   }

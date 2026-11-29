@@ -1,6 +1,6 @@
 // Service worker: работа без интернета.
 // VERSION должна совпадать с APP_VERSION в app.js.
-const VERSION = '1.1.5';
+const VERSION = '1.1.6';
 const CACHE_PREFIX = 'sport-timer-v';
 const CACHE = CACHE_PREFIX + VERSION;
 const cacheOptions = { cacheName: CACHE, ignoreSearch: true };
