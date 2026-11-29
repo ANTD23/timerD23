@@ -1,9 +1,10 @@
 'use strict';
 /* Спорт-таймер — интервальный таймер (PWA). Без библиотек, данные хранятся только на телефоне. */
 (() => {
-  const APP_VERSION = '1.0.9';
+  const APP_VERSION = '1.1.0';
   const LS_SETTINGS = 'tmr.settings';
   const LS_TEMPLATES = 'tmr.templates';
+  const LS_LIBRARY = 'tmr.library';
 
   const $ = (s, r = document) => r.querySelector(s);
   const app = $('#app');
@@ -25,7 +26,9 @@
     upload: '<path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 19h14"/>',
     up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
     down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
-    top: '<path d="M5 4h14M12 20V9M7 13l5-5 5 5"/>',
+    order: '<path d="M8 19V5M4 9l4-4 4 4M16 5v14m-4-4 4 4 4-4"/>',
+    folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    folderPlus: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v6m-3-3h6"/>',
     reset: '<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.6"/><path d="M4 4v4.6h4.6"/>',
     flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
     eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -85,9 +88,13 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { toast('Не удалось сохранить на устройстве'); return false; } }
   };
   let S = Object.assign({}, DEFAULT_SETTINGS, store.get(LS_SETTINGS, {}));
-  let T = store.get(LS_TEMPLATES, null);
   const saveS = () => store.set(LS_SETTINGS, S);
-  const saveT = () => store.set(LS_TEMPLATES, T);
+  function saveLibrary(templates, folders = F) {
+    if (!store.set(LS_LIBRARY, { templates, folders })) return false;
+    T = templates;
+    F = folders;
+    return true;
+  }
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -138,8 +145,10 @@
     a('stopwatch', 'Секундомер', {});
     return L;
   }
-  if (!Array.isArray(T)) { T = presets(); saveT(); }
-  else { const seen = new Set(); T = T.map(normalizeTemplate).filter(Boolean).map((t) => { if (seen.has(t.id)) t.id = uid(); seen.add(t.id); return t; }); }
+  const storedLibrary = store.get(LS_LIBRARY, null);
+  let F = normalizeFolders(storedLibrary?.folders);
+  let T = normalizeTemplates(storedLibrary?.templates ?? store.get(LS_TEMPLATES, null), F);
+  if (T === null) { T = presets(); saveLibrary(T); }
   S = normalizeSettings(store.get(LS_SETTINGS, null)); saveS();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
@@ -355,8 +364,7 @@
     if (c.mode === 'seq' && c.total <= 0) { toast('В таймере нет ни одной фазы'); return; }
     RUN = { t: tt, c, events: c.mode === 'seq' ? buildEvents(c, tt) : [], base: 0, resumeAt: 0, running: false, done: false,
       evIdx: 0, schedIdx: 0, sCtx: 0, sEl: 0, seg: -1, amrap: 0, amrapSplits: [], laps: [], nextBeep: 0, raf: 0, lastDig: '', started: false };
-    const orig = T.find((x) => x.id === t.id);
-    if (orig) { orig.lastUsed = Date.now(); saveT(); }
+    if (T.some((x) => x.id === t.id)) saveLibrary(T.map((x) => x.id === t.id ? { ...x, lastUsed: Date.now() } : x));
     go('run');
     const p = Snd.unlock();
     if (auto) p.finally(() => { if (RUN && !RUN.running && !RUN.done && RUN.base === 0) resume(); });
@@ -498,11 +506,13 @@
   }
 
   /* ================= Навигация ================= */
-  const state = { screen: 'home', draft: null, isNew: false, dirty: false };
-  history.replaceState({ screen: 'home' }, '');
-  function go(screen) {
+  const state = { screen: 'home', folderId: null, draft: null, isNew: false, dirty: false };
+  const locationState = () => ({ screen: state.screen, folderId: state.folderId });
+  history.replaceState(locationState(), '');
+  function go(screen, folderId = state.folderId) {
     state.screen = screen;
-    history.pushState({ screen }, '');
+    state.folderId = folderId;
+    history.pushState(locationState(), '');
     render();
     window.scrollTo(0, 0);
     wake();
@@ -514,15 +524,16 @@
     if (layerOpen) { layer.innerHTML = ''; layerActs = {}; layerOpen = false; return; }
     if (!allowPop) {
       if (state.screen === 'run' && RUN && !RUN.done && RUN.started && (RUN.running || RUN.base > 0)) {
-        history.pushState({ screen: 'run' }, ''); askStop(); return;
+        history.pushState(locationState(), ''); askStop(); return;
       }
       if (state.screen === 'edit' && state.dirty) {
-        history.pushState({ screen: 'edit' }, ''); askDiscard(); return;
+        history.pushState(locationState(), ''); askDiscard(); return;
       }
     }
     allowPop = false;
     if (state.screen === 'run' && RUN) { cancelAnimationFrame(RUN.raf); Snd.cancel(); RUN = null; }
     state.screen = (e.state && e.state.screen) || 'home';
+    state.folderId = F.some((f) => f.id === e.state?.folderId) ? e.state.folderId : null;
     if (state.screen === 'run' && !RUN) state.screen = 'home';
     if (state.screen === 'edit' && !state.draft) state.screen = 'home';
     render();
@@ -534,7 +545,7 @@
   let layerActs = {}, layerOpen = false, skipPop = 0;
   const popWaiters = [];
   function openLayer(html, acts = {}) {
-    if (!layerOpen) history.pushState({ screen: state.screen, layer: 1 }, '');
+    if (!layerOpen) history.pushState({ ...locationState(), layer: 1 }, '');
     layerOpen = true; layer.innerHTML = html; layerActs = acts;
   }
   function closeLayer() {
@@ -605,8 +616,11 @@
   }
 
   // ---------- Главная ----------
+  const timersIn = (folderId) => T.filter((t) => (t.folderId ?? null) === folderId);
+
   function renderHome() {
-    const cards = T.map((t) => {
+    const folder = F.find((f) => f.id === state.folderId);
+    const cards = timersIn(folder?.id ?? null).map((t) => {
       const c = compile(t);
       return `<article class="card" data-act="start" data-id="${t.id}">
         <div><div class="badge">${esc(TYPES[t.type].name)}</div><div class="name">${esc(t.name)}</div>
@@ -616,9 +630,20 @@
         ${stripHTML(c)}
       </article>`;
     }).join('');
+    const folders = folder ? '' : F.map((f) => {
+      const n = timersIn(f.id).length;
+      return `<button class="folder-card" data-act="openFolder" data-id="${f.id}">${I('folder')}
+        <span><strong>${esc(f.name)}</strong><small>${n} ${plural(n, 'таймер', 'таймера', 'таймеров')}</small></span>${I('fwd')}</button>`;
+    }).join('');
+    const header = folder
+      ? `<button class="icon-btn" data-act="back" aria-label="К списку таймеров">${I('back')}</button><h1>${esc(folder.name)}</h1>
+        <button class="icon-btn" data-act="folderMenu" aria-label="Действия с папкой">${I('more')}</button>`
+      : `<h1>Таймеры</h1><button class="icon-btn" data-act="newFolder" aria-label="Новая папка" title="Новая папка">${I('folderPlus')}</button>
+        <button class="icon-btn" data-act="settings" aria-label="Настройки">${I('gear')}</button>`;
+    const empty = folder ? 'Папка пуста.' : 'Пока нет ни одного таймера. Нажмите «Новый таймер».';
     app.innerHTML = `<div class="screen">
-      <header class="topbar"><h1>Таймеры</h1><button class="icon-btn" data-act="settings" aria-label="Настройки">${I('gear')}</button></header>
-      <main class="list">${cards || '<div class="empty">Пока нет ни одного таймера.<br>Нажмите «Новый таймер».</div>'}</main>
+      <header class="topbar">${header}</header>
+      <main class="list">${folders}${cards || (folders ? '' : `<div class="empty">${empty}</div>`)}</main>
       <div class="fab-wrap"><button class="fab" data-act="new">${I('plus')} Новый таймер</button></div>
     </div>`;
   }
@@ -735,38 +760,7 @@
   function updSummary() { const el = $('#sum'); if (el) el.innerHTML = summaryHTML(); }
 
   // ---------- Настройки ----------
-  // Проверка: сохранено ли приложение на телефоне для работы без интернета
-  const OFF_CORE = ['./', './index.html', './styles.css', './app.js'];
-  const OFF_EXTRA = ['./manifest.webmanifest', './sounds/short.wav', './sounds/long.wav', './fonts/onest-cyrillic-wght-normal.woff2',
-    './fonts/onest-latin-wght-normal.woff2', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-192.png', './icons/maskable-512.png'];
-  async function offlineStatus() {
-    const standalone = matchMedia('(display-mode: standalone)').matches;
-    const how = standalone ? '' : ' Сейчас открыто как вкладка Chrome — запускайте с иконки установленного приложения.';
-    try {
-      if (!('serviceWorker' in navigator) || !window.caches) return { ok: false, text: 'Этот браузер не умеет работать без интернета. Откройте в Chrome.' };
-      const reg = await navigator.serviceWorker.getRegistration();
-      if (!reg || !reg.active) return { ok: false, text: 'Ещё не готово. Подержите приложение открытым с интернетом минуту и откройте заново.' + how };
-      const keys = (await caches.keys()).filter((k) => k.startsWith('sport-timer-'));
-      if (!keys.length) return { ok: false, text: 'Файлы не сохранены. Откройте приложение с интернетом, подождите минуту и закройте.' + how };
-      const c = await caches.open(keys.sort().pop());
-      const miss = [];
-      for (const f of OFF_CORE.concat(OFF_EXTRA)) if (!(await c.match(f, { ignoreSearch: true }))) miss.push(f.replace('./', '') || 'главная страница');
-      const coreMiss = miss.filter((f) => OFF_CORE.some((x) => x.replace('./', '') === f || (x === './' && f === 'главная страница')));
-      if (coreMiss.length) return { ok: false, text: `Не сохранены нужные файлы: ${coreMiss.join(', ')}. Проверьте, что они есть на GitHub.` };
-      if (miss.length) return { ok: true, warn: true, text: `Откроется без интернета, но не хватает: ${miss.join(', ')}. Загрузите эти файлы на GitHub.` };
-      return { ok: true, text: 'Готово: приложение откроется без интернета.' + how, warn: !standalone };
-    } catch (e) { return { ok: false, text: 'Не удалось проверить: ' + e.message }; }
-  }
-  function showOfflineStatus() {
-    offlineStatus().then((r) => {
-      const el = $('#offst');
-      if (!el) return;
-      const color = !r.ok ? 'var(--danger)' : r.warn ? 'var(--prep)' : 'var(--rest)';
-      el.innerHTML = `<span style="font-size:1.8rem;color:${color};flex:none">${!r.ok ? '✕' : r.warn ? '!' : '✓'}</span><div class="lbl" style="font-weight:600">${esc(r.text)}</div>`;
-    });
-  }
   function renderSettings() {
-    setTimeout(showOfflineStatus, 0);
     const segBtns = (key, opts) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button class="${S[key] == v ? 'on' : ''}" data-act="setOpt" data-k="${key}" data-v="${v}">${l}</button>`).join('')}</div>`;
     const sw = (label, key, hint) => row(label, switchHTML('S', key, S[key]), hint);
     const wlOk = 'wakeLock' in navigator;
@@ -807,11 +801,9 @@
           <div class="row row-col"><div class="lbl">Не гасить экран<small>${wlOk ? 'Поддерживается этим браузером' : 'Этот браузер не умеет удерживать экран. Откройте в Chrome'}</small></div>${segBtns('keepAwake', [['always', 'Всё время в приложении'], ['run', 'Только на тренировке']])}</div>
           ${sw('Спрашивать перед остановкой', 'confirmStop', 'Защита от случайного нажатия')}
         </div>
-        <div class="group-title">Работа без интернета</div>
-        <div class="group"><div class="row" id="offst"><div class="lbl">Проверяю…</div></div></div>
         <div class="group-title">Данные</div>
         <div class="group">
-          <button class="btn-line" data-act="exportAll">${I('download')}<span>Сохранить копию в файл<small>Все таймеры и настройки · в «Загрузки»</small></span></button>
+          <button class="btn-line" data-act="exportAll">${I('download')}<span>Сохранить копию в файл<small>Таймеры, папки и настройки · в «Загрузки»</small></span></button>
           <button class="btn-line" data-act="shareAll">${I('share')}<span>Отправить копию<small>Например, на Яндекс Диск или в мессенджер</small></span></button>
           <button class="btn-line" data-act="import">${I('upload')}<span>Загрузить из файла<small>Восстановить копию или добавить таймеры</small></span></button>
           <button class="btn-line" data-act="restorePresets">${I('restore')}<span>Вернуть стандартные шаблоны<small>Добавит недостающие, ваши не тронет</small></span></button>
@@ -887,34 +879,118 @@
     const d = state.draft;
     d.name = (d.name || '').trim() || TYPES[d.type].name;
     d.updated = Date.now();
-    const i = T.findIndex((x) => x.id === d.id);
-    if (i >= 0) T[i] = clone(d); else T.unshift(clone(d));
-    saveT();
+    const next = T.slice();
+    const i = next.findIndex((x) => x.id === d.id);
+    if (i >= 0) next[i] = clone(d); else next.unshift(clone(d));
+    if (!saveLibrary(next)) return false;
     state.dirty = false;
+    return true;
   }
 
+  function askFolderName(title, name, onSave) {
+    openLayer(`<div class="backdrop center" data-act="close"><div class="dialog" role="dialog" aria-label="${esc(title)}">
+      <h2>${esc(title)}</h2><div class="folder-name"><input id="folderName" type="text" value="${esc(name)}"
+        maxlength="60" placeholder="Название папки" aria-label="Название папки" required></div>
+      <div class="actions two"><button class="btn" data-act="close">Отмена</button><button class="btn primary" data-act="ok">Сохранить</button></div></div></div>`, {
+      ok: () => {
+        const input = $('#folderName');
+        const value = input.value.trim();
+        input.setCustomValidity(value ? '' : 'Введите название папки');
+        if (input.reportValidity()) closeLayer().then(() => onSave(value));
+      }
+    });
+    const input = $('#folderName');
+    input.focus();
+    input.select();
+  }
+  function newFolder(t) {
+    askFolderName('Новая папка', '', (name) => {
+      const folder = { id: uid(), name };
+      const next = t ? [...T.filter((x) => x.id !== t.id), { ...t, folderId: folder.id }] : T;
+      if (!saveLibrary(next, [...F, folder])) return;
+      if (t) { renderHome(); toast(`Перемещён в «${name}»`); }
+      else go('home', folder.id);
+    });
+  }
+  function folderMenu() {
+    const folder = F.find((f) => f.id === state.folderId);
+    if (!folder) return;
+    sheet(folder.name, [
+      { icon: 'edit', label: 'Переименовать', act: () => askFolderName('Переименовать папку', folder.name, (name) => {
+        if (saveLibrary(T, F.map((f) => f.id === folder.id ? { ...f, name } : f))) renderHome();
+      }) },
+      { icon: 'trash', label: 'Удалить папку', danger: true, act: () => confirmBox('Удалить папку?',
+        timersIn(folder.id).length ? 'Таймеры из папки переместятся в общий список.' : '', 'Удалить', () => {
+          const next = [...T.filter((t) => t.folderId !== folder.id), ...timersIn(folder.id).map((t) => ({ ...t, folderId: null }))];
+          if (saveLibrary(next, F.filter((f) => f.id !== folder.id))) leave();
+        }, true) }
+    ]);
+  }
+  function moveTimer(t, folderId, beforeId = null) {
+    const next = T.filter((x) => x.id !== t.id);
+    const position = beforeId === null ? next.length : next.findIndex((x) => x.id === beforeId);
+    if (position < 0) return false;
+    next.splice(position, 0, { ...t, folderId });
+    if (!saveLibrary(next)) return false;
+    renderHome();
+    return true;
+  }
+  function orderMenu(t) {
+    const folderId = t.folderId ?? null;
+    const peers = timersIn(folderId);
+    const current = peers.indexOf(t);
+    peers.splice(current, 1);
+    const places = peers.map((x, i) => ({ label: `${i + 1}. Перед «${x.name}»`, act: () => moveTimer(t, folderId, x.id) }));
+    places.push({ label: `${peers.length + 1}. В конец списка`, act: () => moveTimer(t, folderId) });
+    places.splice(current, 1);
+    sheet('Выбрать позицию', places);
+  }
+  function moveMenu(t) {
+    const destinations = [{ id: null, name: 'Общий список', icon: 'back' },
+      ...F.map((f) => ({ ...f, icon: 'folder' }))];
+    const items = destinations.filter((f) => f.id !== (t.folderId ?? null)).map((f) => ({
+      icon: f.icon, label: f.name,
+      act: () => { if (moveTimer(t, f.id)) toast(f.id ? `Перемещён в «${f.name}»` : 'Перемещён в общий список'); }
+    }));
+    sheet('Переместить таймер', [...items, { icon: 'folderPlus', label: 'Новая папка', act: () => newFolder(t) }]);
+  }
   function templateMenu(id) {
     const t = T.find((x) => x.id === id);
     if (!t) return;
+    const reorder = timersIn(t.folderId ?? null).length > 1
+      ? [{ icon: 'order', label: 'Изменить порядок', act: () => orderMenu(t) }] : [];
     sheet(t.name, [
       { icon: 'edit', label: 'Изменить', act: () => openEditor(t, false) },
-      { icon: 'copy', label: 'Дублировать', act: () => { const c = clone(t); c.id = uid(); c.name = t.name + ' (копия)'; c.created = c.updated = Date.now(); T.splice(T.indexOf(t) + 1, 0, c); saveT(); render(); toast('Копия создана'); } },
-      { icon: 'top', label: 'Переместить наверх', act: () => { T.splice(T.indexOf(t), 1); T.unshift(t); saveT(); render(); } },
+      { icon: 'copy', label: 'Дублировать', act: () => {
+        const c = clone(t);
+        c.id = uid(); c.name = t.name + ' (копия)'; c.created = c.updated = Date.now();
+        const next = T.slice();
+        next.splice(T.indexOf(t) + 1, 0, c);
+        if (saveLibrary(next)) { renderHome(); toast('Копия создана'); }
+      } },
+      ...reorder,
+      { icon: 'folder', label: t.folderId ? 'Переместить' : 'Переместить в папку', act: () => moveMenu(t) },
       { icon: 'share', label: 'Отправить этот таймер', hint: 'Файлом — можно открыть на другом телефоне', act: () => shareFile([t], false) },
-      { icon: 'trash', label: 'Удалить', danger: true, act: () => confirmBox('Удалить таймер?', `«${t.name}» будет удалён.`, 'Удалить', () => { T = T.filter((x) => x.id !== id); saveT(); render(); toast('Удалено'); }, true) }
+      { icon: 'trash', label: 'Удалить', danger: true, act: () => confirmBox('Удалить таймер?', `«${t.name}» будет удалён.`, 'Удалить', () => {
+        if (saveLibrary(T.filter((x) => x.id !== id))) { renderHome(); toast('Удалено'); }
+      }, true) }
     ]);
   }
   function newMenu() {
     const tiles = Object.entries(TYPES).map(([k, v]) => `<button class="type-tile" data-act="pick" data-t="${k}">${I(k)}<b>${v.name}</b><span>${v.desc}</span></button>`).join('');
     openLayer(`<div class="backdrop" data-act="close"><div class="sheet" role="dialog" aria-label="Новый таймер"><div class="grab"></div><h2>Новый таймер</h2><div class="type-grid">${tiles}</div></div></div>`, {
-      pick: (el) => { const t = el.dataset.t; closeLayer().then(() => openEditor(newTemplate(t), true)); }
+      pick: (el) => {
+        const t = { ...newTemplate(el.dataset.t), folderId: state.folderId };
+        closeLayer().then(() => openEditor(t, true));
+      }
     });
   }
 
   // ---------- Экспорт / импорт ----------
   function backupData(templates, withSettings) {
-    const d = { app: 'sport-timer', format: 1, version: APP_VERSION, exportedAt: new Date().toISOString(), templates };
-    if (withSettings) d.settings = S;
+    const d = { app: 'sport-timer', format: withSettings ? 2 : 1, version: APP_VERSION, exportedAt: new Date().toISOString() };
+    if (withSettings) Object.assign(d, { templates, folders: F, settings: S });
+    else d.templates = templates.map(({ folderId, ...timer }) => timer);
     return JSON.stringify(d, null, 2);
   }
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -939,11 +1015,36 @@
     downloadFile(json, base + '.json');
     toast('Этот браузер не умеет отправлять файлы — копия сохранена в «Загрузки»', 4000);
   }
+  function validId(id) { return typeof id === 'string' && /^[a-z0-9_-]{1,40}$/i.test(id); }
+  function normalizeFolders(raw) {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set();
+    const folders = [];
+    for (const f of raw) {
+      if (!validId(f?.id) || seen.has(f.id) || typeof f.name !== 'string') continue;
+      const name = f.name.trim().slice(0, 60);
+      if (!name) continue;
+      seen.add(f.id);
+      folders.push({ id: f.id, name });
+    }
+    return folders;
+  }
+  function normalizeTemplates(raw, folders) {
+    if (!Array.isArray(raw)) return null;
+    const folderIds = new Set(folders.map((f) => f.id));
+    const used = new Set();
+    return raw.map(normalizeTemplate).filter(Boolean).map((t) => {
+      while (used.has(t.id)) t.id = uid();
+      used.add(t.id);
+      t.folderId = folderIds.has(t.folderId) ? t.folderId : null;
+      return t;
+    });
+  }
   function normalizeTemplate(x) {
-    if (!x || typeof x !== 'object' || !TYPES[x.type] || typeof x.p !== 'object') return null;
+    if (!x || typeof x !== 'object' || !Object.prototype.hasOwnProperty.call(TYPES, x.type) || typeof x.p !== 'object') return null;
     const base = newTemplate(x.type);
     const t = Object.assign(base, x, { p: Object.assign(defaultsFor(x.type), x.p) });
-    if (typeof t.id !== 'string' || !/^[a-z0-9_-]{1,40}$/i.test(t.id)) t.id = uid();
+    if (!validId(t.id)) t.id = uid();
     for (const k of ['created', 'updated', 'lastUsed']) if (k in t && typeof t[k] !== 'number') delete t[k];
     t.name = String(t.name || TYPES[t.type].name).slice(0, 60);
     const nm = t.names && typeof t.names === 'object' ? t.names : {};
@@ -980,32 +1081,56 @@
   }
   function importFile(file) {
     const rd = new FileReader();
+    rd.onerror = () => toast('Не удалось прочитать файл');
     rd.onload = () => {
       let data;
       try { data = JSON.parse(rd.result); } catch (e) { toast('Файл не читается — это не копия таймера'); return; }
-      let list = Array.isArray(data) ? data : Array.isArray(data.templates) ? data.templates : data.type ? [data] : [];
-      const seen = new Set();
-      list = list.map(normalizeTemplate).filter(Boolean).map((t) => { if (seen.has(t.id)) t.id = uid(); seen.add(t.id); return t; });
-      const hasSettings = !!(data && data.settings && typeof data.settings === 'object' && !Array.isArray(data.settings));
-      if (!list.length && !hasSettings) { toast('В файле нет таймеров'); return; }
+      const hasFolders = Array.isArray(data?.folders) && Array.isArray(data.templates);
+      const folders = normalizeFolders(hasFolders ? data.folders : null);
+      const raw = Array.isArray(data) ? data : Array.isArray(data?.templates) ? data.templates : data?.type ? [data] : [];
+      const list = normalizeTemplates(raw, folders);
+      const hasSettings = !!(data?.settings && typeof data.settings === 'object' && !Array.isArray(data.settings));
+      const fullBackup = data?.app === 'sport-timer' && Array.isArray(data.templates) && (hasFolders || hasSettings);
+      const replaceLibrary = list.length > 0 || (fullBackup && raw.length === 0);
+      if (!replaceLibrary && !hasSettings) { toast('В файле нет таймеров'); return; }
       const n = list.length;
       const acts = {
         merge: () => closeLayer().then(() => {
+          const nextFolders = new Map(F.map((f) => [f.id, f]));
+          folders.forEach((f) => nextFolders.set(f.id, f));
+          const existing = new Map(T.map((t) => [t.id, t]));
           let add = 0, upd = 0;
-          list.forEach((t) => { const i = T.findIndex((x) => x.id === t.id); if (i >= 0) { T[i] = t; upd++; } else { T.push(t); add++; } });
-          saveT(); render(); toast(`Добавлено: ${add}${upd ? `, обновлено: ${upd}` : ''}`);
+          for (const t of list) {
+            const old = existing.get(t.id);
+            if (old) {
+              upd++;
+              if (!hasFolders) t.folderId = old.folderId ?? null;
+              if (t.folderId !== (old.folderId ?? null)) existing.delete(t.id);
+            } else add++;
+            existing.set(t.id, t);
+          }
+          if (saveLibrary([...existing.values()], [...nextFolders.values()])) {
+            render();
+            toast(n ? `Добавлено: ${add}${upd ? `, обновлено: ${upd}` : ''}` : 'Папки добавлены');
+          }
         }),
         replace: () => closeLayer().then(() => {
-          confirmBox('Заменить всё?', 'Текущие таймеры будут заменены таймерами из файла.', 'Заменить', () => {
-            if (n) T = list;
-            if (hasSettings) S = normalizeSettings(data.settings);
-            saveT(); saveS(); Snd.setVol(S.volume); render(); toast('Копия восстановлена');
+          const text = replaceLibrary ? 'Текущие таймеры и папки будут заменены данными из файла.' : 'Текущие настройки будут заменены настройками из файла.';
+          confirmBox('Заменить всё?', text, 'Заменить', () => {
+            if (replaceLibrary && !saveLibrary(list, folders)) return;
+            if (hasSettings) {
+              const settings = normalizeSettings(data.settings);
+              if (!store.set(LS_SETTINGS, settings)) { render(); return; }
+              Object.assign(S, settings);
+              Snd.setVol(S.volume);
+            }
+            render(); toast('Копия восстановлена');
           }, true);
         })
       };
       openLayer(`<div class="backdrop center" data-act="close"><div class="dialog"><h2>Загрузка из файла</h2>
-        <p>В файле: ${n} ${plural(n, 'таймер', 'таймера', 'таймеров')}${hasSettings ? ' и настройки' : ''}.</p>
-        <div class="actions">${n ? `<button class="btn primary" data-act="merge">Добавить к моим</button>` : ''}
+        <p>В файле: ${n} ${plural(n, 'таймер', 'таймера', 'таймеров')}${folders.length ? `, ${folders.length} ${plural(folders.length, 'папка', 'папки', 'папок')}` : ''}${hasSettings ? ' и настройки' : ''}.</p>
+        <div class="actions">${n || folders.length ? `<button class="btn primary" data-act="merge">Добавить к моим</button>` : ''}
           <button class="btn" data-act="replace">Заменить всё${hasSettings ? ' (с настройками)' : ''}</button>
           <button class="btn" data-act="close">Отмена</button></div></div></div>`, acts);
     };
@@ -1104,12 +1229,17 @@
   const ACT = {
     settings: () => go('settings'),
     new: newMenu,
+    newFolder: () => newFolder(),
+    openFolder: (el) => go('home', el.dataset.id),
+    folderMenu,
     start: (el) => { const t = T.find((x) => x.id === el.dataset.id); if (t) startRun(t); },
     menu: (el) => templateMenu(el.dataset.id),
     back: () => history.back(),
-    save: () => { saveDraft(); toast('Сохранено'); leave(); },
+    save: () => { if (saveDraft()) { toast('Сохранено'); leave(); } },
     runDraft: () => startRun(state.draft, true),
-    delDraft: () => confirmBox('Удалить таймер?', `«${state.draft.name}» будет удалён.`, 'Удалить', () => { T = T.filter((x) => x.id !== state.draft.id); saveT(); state.dirty = false; leave(); toast('Удалено'); }, true),
+    delDraft: () => confirmBox('Удалить таймер?', `«${state.draft.name}» будет удалён.`, 'Удалить', () => {
+      if (saveLibrary(T.filter((x) => x.id !== state.draft.id))) { state.dirty = false; leave(); toast('Удалено'); }
+    }, true),
     input: (el) => {
       const st = el.closest('.stepper'), { root, path, kind, title, unit } = st.dataset;
       const r = rootOf(root), v = +getPath(r, path) || 0, min = +st.dataset.min, max = +st.dataset.max;
@@ -1131,7 +1261,12 @@
     exportAll: () => downloadFile(backupData(T, true), `sport-timer-${today()}.json`),
     shareAll: () => shareFile(T, true),
     import: () => $('#fileIn').click(),
-    restorePresets: () => { const names = new Set(T.map((t) => t.name)); const add = presets().filter((p) => !names.has(p.name)); T.push(...add); saveT(); toast(add.length ? `Добавлено шаблонов: ${add.length}` : 'Все стандартные шаблоны уже есть'); },
+    restorePresets: () => {
+      const names = new Set(T.map((t) => t.name));
+      const add = presets().filter((p) => !names.has(p.name));
+      if (!add.length) toast('Все стандартные шаблоны уже есть');
+      else if (saveLibrary([...T, ...add])) toast(`Добавлено шаблонов: ${add.length}`);
+    },
     // тренировка
     stop: askStop,
     exitRun: exitRun,

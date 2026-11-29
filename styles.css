@@ -111,6 +111,16 @@ svg.i.fill { fill: currentColor; stroke: none; }
 
 /* ---------- Список шаблонов ---------- */
 .list { display: flex; flex-direction: column; gap: 14px; padding: 4px 16px 140px; }
+.folder-card {
+  display: flex; align-items: center; gap: 14px; min-height: 76px; padding: 12px 18px;
+  border-radius: 22px; background: var(--surface); box-shadow: var(--shadow); text-align: left;
+}
+.folder-card:active { background: var(--surface-2); }
+.folder-card > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.folder-card strong, .folder-card small { display: block; }
+.folder-card strong { font-size: 1.1rem; }
+.folder-card small, .folder-card > svg:last-child { color: var(--muted); }
+.folder-card > svg:first-child { color: var(--accent); }
 .card {
   background: var(--surface); border-radius: 24px; padding: 18px 16px 16px 20px;
   box-shadow: var(--shadow);
@@ -215,6 +225,7 @@ svg.i.fill { fill: currentColor; stroke: none; }
 }
 .btn-line + .btn-line { border-top: 1px solid var(--line); }
 .btn-line:active { background: var(--surface-2); }
+.btn-line > span { min-width: 0; overflow-wrap: anywhere; }
 .btn-line svg.i { color: var(--accent); width: 28px; height: 28px; }
 .btn-line small { display: block; color: var(--muted); font-weight: 400; font-size: .9rem; }
 
@@ -242,10 +253,16 @@ svg.i.fill { fill: currentColor; stroke: none; }
 }
 .sheet .grab { width: 44px; height: 5px; border-radius: 3px; background: var(--line); margin: 4px auto 8px; }
 .sheet h2, .dialog h2 { margin: 6px 20px 12px; font-size: 1.4rem; font-weight: 800; }
+.sheet h2 { overflow-wrap: anywhere; }
 .dialog { width: 100%; max-width: 480px; background: var(--surface); border-radius: 28px; padding: 18px 0 18px; animation: pop .15s ease-out; }
 .dialog p { margin: 0 20px 16px; font-size: 1.1rem; color: var(--muted); }
 .dialog .actions { display: flex; flex-direction: column; gap: 10px; padding: 8px 20px 0; }
 .dialog .actions.two { flex-direction: row; }
+.folder-name { margin: 0 20px 8px; }
+.folder-name input {
+  width: 100%; min-height: 54px; padding: 8px 14px; border: 1px solid var(--line);
+  border-radius: 14px; background: var(--surface-2);
+}
 .type-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 4px 16px 8px; }
 .type-tile {
   min-height: 112px; border-radius: 22px; background: var(--surface-2); padding: 16px; text-align: left;
