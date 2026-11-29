@@ -111,6 +111,11 @@ svg.i.fill { fill: currentColor; stroke: none; }
 
 /* ---------- Список шаблонов ---------- */
 .list { display: flex; flex-direction: column; gap: 14px; padding: 4px 16px 140px; }
+.list-action {
+  display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px;
+  padding: 8px 16px; border-radius: 16px; background: var(--surface-2); font-weight: 700;
+}
+.list-action .i { color: var(--accent); }
 .folder-card {
   display: flex; align-items: center; gap: 14px; min-height: 76px; padding: 12px 18px;
   border-radius: 22px; background: var(--surface); box-shadow: var(--shadow); text-align: left;
@@ -422,11 +427,6 @@ button, .run, .digits, .ph-label, .topbar h1, .card { -webkit-user-select: none;
 .card:active { transform: scale(.99); }
 
 /* Ручная сортировка таймеров */
-.order-entry {
-  display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px;
-  padding: 8px 16px; border-radius: 16px; background: var(--surface-2); font-weight: 700;
-}
-.order-entry .i { color: var(--accent); }
 .order-screen { overflow-anchor: none; }
 .order-screen .topbar h1 { font-size: 1.4rem; white-space: normal; }
 .order-hint { margin: 0; padding: 0 6px; color: var(--muted); }

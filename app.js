@@ -1,7 +1,7 @@
 'use strict';
 /* Спорт-таймер — интервальный таймер (PWA). Без библиотек, данные хранятся только на телефоне. */
 (() => {
-  const APP_VERSION = '1.1.1';
+  const APP_VERSION = '1.1.2';
   const LS_SETTINGS = 'tmr.settings';
   const LS_TEMPLATES = 'tmr.templates';
   const LS_LIBRARY = 'tmr.library';
@@ -639,8 +639,10 @@
     const folder = F.find((f) => f.id === state.folderId);
     const timers = timersIn(folder?.id ?? null);
     const cards = timers.map((t) => timerCard(t)).join('');
+    const addButton = folder
+      ? `<button class="list-action" data-act="addReadyTimer">${I('folder')} Добавить таймер</button>` : '';
     const orderButton = timers.length > 1
-      ? `<button class="order-entry" data-act="orderTimers">${I('order')} Порядок таймеров</button>` : '';
+      ? `<button class="list-action" data-act="orderTimers">${I('order')} Порядок таймеров</button>` : '';
     const folders = folder ? '' : F.map((f) => {
       const n = timersIn(f.id).length;
       return `<button class="folder-card" data-act="openFolder" data-id="${f.id}">${I('folder')}
@@ -654,7 +656,7 @@
     const empty = folder ? 'Папка пуста.' : 'Пока нет ни одного таймера. Нажмите «Новый таймер».';
     app.innerHTML = `<div class="screen">
       <header class="topbar">${header}</header>
-      <main class="list">${orderButton}${folders}${cards || (folders ? '' : `<div class="empty">${empty}</div>`)}</main>
+      <main class="list">${addButton}${orderButton}${folders}${cards || (folders ? '' : `<div class="empty">${empty}</div>`)}</main>
       <div class="fab-wrap"><button class="fab" data-act="new">${I('plus')} Новый таймер</button></div>
     </div>`;
   }
@@ -1081,6 +1083,16 @@
     renderHome();
     return true;
   }
+  function addReadyTimer() {
+    const folderId = state.folderId;
+    const sources = [{ id: null, name: 'Общий список' }, ...F.filter((f) => f.id !== folderId)];
+    const items = sources.flatMap((source) => timersIn(source.id).map((t) => ({
+      icon: t.type, label: t.name, hint: `${TYPES[t.type].name} · ${source.name}`,
+      act: () => { if (moveTimer(t, folderId)) toast('Таймер добавлен в папку'); }
+    })));
+    if (!items.length) { toast('В общем списке и других папках нет таймеров'); return; }
+    sheet('Добавить готовый таймер', items);
+  }
   function moveMenu(t) {
     const destinations = [{ id: null, name: 'Общий список', icon: 'back' },
       ...F.map((f) => ({ ...f, icon: 'folder' }))];
@@ -1365,6 +1377,7 @@
     newFolder: () => newFolder(),
     openFolder: (el) => go('home', el.dataset.id),
     folderMenu,
+    addReadyTimer,
     orderTimers: () => go('order'),
     finishOrder: saveOrder,
     start: (el) => { const t = T.find((x) => x.id === el.dataset.id); if (t) startRun(t); },
