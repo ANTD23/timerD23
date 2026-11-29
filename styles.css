@@ -233,6 +233,16 @@ svg.i.fill { fill: currentColor; stroke: none; }
 .btn-line > span { min-width: 0; overflow-wrap: anywhere; }
 .btn-line svg.i { color: var(--accent); width: 28px; height: 28px; }
 .btn-line small { display: block; color: var(--muted); font-weight: 400; font-size: .9rem; }
+.danger-action, .danger-action svg.i { color: var(--danger); }
+
+/* Настройки */
+.settings-screen .topbar h1 { font-size: 1.45rem; white-space: normal; overflow-wrap: anywhere; }
+.settings-form { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+.settings-sections { display: flex; flex-direction: column; gap: 14px; }
+.settings-link { min-height: 64px; padding: 8px 14px; gap: 12px; }
+.settings-link > span { flex: 1; }
+.settings-link > svg.i:last-child { width: 20px; height: 20px; color: var(--muted); }
+.settings-note { margin: 0 8px; color: var(--muted); font-size: .9rem; }
 
 /* конструктор */
 .block { background: var(--surface); border-radius: 24px; box-shadow: var(--shadow); overflow: hidden; }
@@ -259,6 +269,10 @@ svg.i.fill { fill: currentColor; stroke: none; }
 .sheet .grab { width: 44px; height: 5px; border-radius: 3px; background: var(--line); margin: 4px auto 8px; }
 .sheet h2, .dialog h2 { margin: 6px 20px 12px; font-size: 1.4rem; font-weight: 800; }
 .sheet h2 { overflow-wrap: anywhere; }
+.sheet-section { margin: 0 12px 10px; border-radius: 18px; background: var(--surface-2); }
+.sheet-section h3 { margin: 0; padding: 12px 16px 0; font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }
+.sheet-section .btn-line { min-height: 58px; padding: 8px 16px; border-radius: inherit; }
+.sheet-section .btn-line:active { background: var(--line); }
 .dialog { width: 100%; max-width: 480px; background: var(--surface); border-radius: 28px; padding: 18px 0 18px; animation: pop .15s ease-out; }
 .dialog p { margin: 0 20px 16px; font-size: 1.1rem; color: var(--muted); }
 .dialog .actions { display: flex; flex-direction: column; gap: 10px; padding: 8px 20px 0; }
@@ -426,13 +440,14 @@ button, .run, .digits, .ph-label, .topbar h1, .card { -webkit-user-select: none;
 .card { cursor: pointer; }
 .card:active { transform: scale(.99); }
 
-/* Ручная сортировка таймеров */
+/* Ручная сортировка папок и таймеров */
 .order-screen { overflow-anchor: none; }
 .order-screen .topbar h1 { font-size: 1.4rem; white-space: normal; }
 .order-hint { margin: 0; padding: 0 6px; color: var(--muted); }
 .order-items { display: flex; flex-direction: column; gap: 14px; }
 .order-card {
   cursor: grab; touch-action: none; -webkit-touch-callout: none;
+  -webkit-user-select: none; user-select: none;
   scroll-margin: 80px 0 calc(108px + env(safe-area-inset-bottom));
 }
 .order-card:active { transform: none; }

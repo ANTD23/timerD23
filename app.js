@@ -1,7 +1,7 @@
 'use strict';
 /* Спорт-таймер — интервальный таймер (PWA). Без библиотек, данные хранятся только на телефоне. */
 (() => {
-  const APP_VERSION = '1.1.3';
+  const APP_VERSION = '1.1.5';
   const LS_SETTINGS = 'tmr.settings';
   const LS_TEMPLATES = 'tmr.templates';
   const LS_LIBRARY = 'tmr.library';
@@ -12,6 +12,7 @@
 
   /* ================= Иконки ================= */
   const P = {
+    screen: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v3m-4 0h8"/>',
     close: '<path d="M6 6l12 12M18 6L6 18"/>',
     back: '<path d="M15 5l-7 7 7 7"/>',
     fwd: '<path d="M9 5l7 7-7 7"/>',
@@ -507,18 +508,19 @@
   }
 
   /* ================= Навигация ================= */
-  const state = { screen: 'home', folderId: null, draft: null, isNew: false, dirty: false };
+  const state = { screen: 'home', folderId: null, settingsSection: null, draft: null, isNew: false, dirty: false };
   let updateReady = false;
   function reloadAfterUpdate() {
     if (!updateReady || document.hidden || layerOpen || !['home', 'settings'].includes(state.screen)) return;
     updateReady = false;
     location.reload();
   }
-  const locationState = () => ({ screen: state.screen, folderId: state.folderId });
+  const locationState = () => ({ screen: state.screen, folderId: state.folderId, settingsSection: state.settingsSection });
   history.replaceState(locationState(), '');
-  function go(screen, folderId = state.folderId) {
+  function go(screen, folderId = state.folderId, settingsSection = null) {
     state.screen = screen;
     state.folderId = folderId;
+    state.settingsSection = settingsSection;
     history.pushState(locationState(), '');
     render();
     window.scrollTo(0, 0);
@@ -544,10 +546,11 @@
       }
     }
     allowPop = false;
-    if (state.screen === 'order') finishOrderGesture(false);
+    if (state.screen === 'order' || state.screen === 'orderFolders') finishOrderGesture(false);
     if (state.screen === 'run' && RUN) { cancelAnimationFrame(RUN.raf); Snd.cancel(); RUN = null; }
     state.screen = (e.state && e.state.screen) || 'home';
     state.folderId = F.some((f) => f.id === e.state?.folderId) ? e.state.folderId : null;
+    state.settingsSection = state.screen === 'settings' ? e.state?.settingsSection ?? null : null;
     if (state.screen === 'run' && !RUN) state.screen = 'home';
     if (state.screen === 'edit' && !state.draft) state.screen = 'home';
     render();
@@ -569,12 +572,18 @@
       layerOpen = false; skipPop++; popWaiters.push(res); history.back();
     });
   }
-  function sheet(title, items) {
-    // items: [{icon,label,hint,act,danger}]
+  function sheet(title, items, grouped = false) {
     const acts = {};
-    const html = items.map((it, i) => { acts['it' + i] = it.act; return `<button class="btn-line" data-act="it${i}" ${it.danger ? 'style="color:var(--danger)"' : ''}>${it.icon ? I(it.icon) : ''}<span>${esc(it.label)}${it.hint ? `<small>${esc(it.hint)}</small>` : ''}</span></button>`; }).join('');
-    openLayer(`<div class="backdrop" data-act="close"><div class="sheet" role="dialog" aria-label="${esc(title)}"><div class="grab"></div>${title ? `<h2>${esc(title)}</h2>` : ''}${html}</div></div>`,
-      Object.fromEntries(Object.entries(acts).map(([k, f]) => [k, () => { closeLayer().then(f); }])));
+    let index = 0;
+    const buttons = (list) => list.map((it) => {
+      const key = 'it' + index++;
+      acts[key] = () => { closeLayer().then(it.act); };
+      return `<button class="btn-line${it.danger ? ' danger-action' : ''}" data-act="${key}">${it.icon ? I(it.icon) : ''}<span>${esc(it.label)}${it.hint ? `<small>${esc(it.hint)}</small>` : ''}</span></button>`;
+    }).join('');
+    const html = grouped
+      ? items.map((group) => `<section class="sheet-section">${group.title ? `<h3>${esc(group.title)}</h3>` : ''}${buttons(group.items)}</section>`).join('')
+      : buttons(items);
+    openLayer(`<div class="backdrop" data-act="close"><div class="sheet" role="dialog" aria-label="${esc(title)}"><div class="grab"></div>${title ? `<h2>${esc(title)}</h2>` : ''}${html}</div></div>`, acts);
   }
   function confirmBox(title, text, okLabel, onOk, danger) {
     openLayer(`<div class="backdrop center" data-act="close"><div class="dialog" role="alertdialog"><h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}
@@ -615,7 +624,8 @@
       <div class="actions two"><button class="btn" data-act="close">Отмена</button><button class="btn primary" data-act="ok">Готово</button></div></div></div>`, {
       ok: () => { const v = parseInt($('#dn').value, 10); closeLayer().then(() => onOk(clamp(isNaN(v) ? val : v, min, max))); }
     });
-    setTimeout(() => { const d = $('#dn'); d.focus(); d.select(); }, 60);
+    const input = $('#dn', layer);
+    setTimeout(() => { if (input.isConnected) { input.focus(); input.select(); } }, 60);
   }
 
   /* ================= Отрисовка ================= */
@@ -625,7 +635,7 @@
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#000';
     if (state.screen === 'home') renderHome();
-    else if (state.screen === 'order') renderOrder();
+    else if (state.screen === 'order' || state.screen === 'orderFolders') renderOrder(state.screen === 'orderFolders');
     else if (state.screen === 'edit') renderEdit();
     else if (state.screen === 'settings') renderSettings();
     else if (state.screen === 'run') renderRun();
@@ -634,6 +644,7 @@
 
   // ---------- Главная ----------
   const timersIn = (folderId) => T.filter((t) => (t.folderId ?? null) === folderId);
+  const orderCardAttributes = (name) => `tabindex="0" aria-label="${esc(name)}" aria-keyshortcuts="ArrowUp ArrowDown"`;
 
   function timerCard(t, sorting = false) {
     const c = compile(t);
@@ -641,12 +652,20 @@
       : `<button class="play-btn" data-act="start" data-id="${t.id}" aria-label="Старт: ${esc(t.name)}">${I('play')}</button>
         <button class="more-btn" data-act="menu" data-id="${t.id}" aria-label="Действия">${I('more')}</button>`;
     return `<article class="card${sorting ? ' order-card' : ''}" data-id="${t.id}"
-      ${sorting ? `tabindex="0" aria-label="${esc(t.name)}" aria-keyshortcuts="ArrowUp ArrowDown"` : 'data-act="start"'}>
+      ${sorting ? orderCardAttributes(t.name) : 'data-act="start"'}>
       <div><div class="badge">${esc(TYPES[t.type].name)}</div><div class="name">${esc(t.name)}</div>
         <div class="meta">${esc(summaryText(t))}${c.mode === 'seq' ? ` · <span class="total">${fmt(c.total)}</span>` : ''}</div></div>
       <div class="side">${side}</div>
       ${stripHTML(c)}
     </article>`;
+  }
+  function folderCard(f, sorting = false) {
+    const n = timersIn(f.id).length;
+    const tag = sorting ? 'article' : 'button';
+    return `<${tag} class="folder-card${sorting ? ' order-card' : ''}" data-id="${f.id}"
+      ${sorting ? orderCardAttributes(f.name) : 'data-act="openFolder"'}>${I('folder')}
+      <span><strong>${esc(f.name)}</strong><small>${n} ${plural(n, 'таймер', 'таймера', 'таймеров')}</small></span>
+      ${I(sorting ? 'grip' : 'fwd')}</${tag}>`;
   }
   function renderHome() {
     const folder = F.find((f) => f.id === state.folderId);
@@ -656,11 +675,9 @@
       ? `<button class="list-action" data-act="addReadyTimer">${I('folder')} Добавить таймер</button>` : '';
     const orderButton = timers.length > 1
       ? `<button class="list-action" data-act="orderTimers">${I('order')} Порядок таймеров</button>` : '';
-    const folders = folder ? '' : F.map((f) => {
-      const n = timersIn(f.id).length;
-      return `<button class="folder-card" data-act="openFolder" data-id="${f.id}">${I('folder')}
-        <span><strong>${esc(f.name)}</strong><small>${n} ${plural(n, 'таймер', 'таймера', 'таймеров')}</small></span>${I('fwd')}</button>`;
-    }).join('');
+    const orderFoldersButton = !folder && F.length > 1
+      ? `<button class="list-action" data-act="orderFolders">${I('order')} Порядок папок</button>` : '';
+    const folders = folder ? '' : F.map((f) => folderCard(f)).join('');
     const header = folder
       ? `<button class="icon-btn" data-act="back" aria-label="К списку таймеров">${I('back')}</button><h1>${esc(folder.name)}</h1>
         <button class="icon-btn" data-act="folderMenu" aria-label="Действия с папкой">${I('more')}</button>`
@@ -669,24 +686,25 @@
     const empty = folder ? 'Папка пуста.' : 'Пока нет ни одного таймера. Нажмите «Новый таймер».';
     app.innerHTML = `<div class="screen">
       <header class="topbar">${header}</header>
-      <main class="list">${addButton}${orderButton}${folders}${cards || (folders ? '' : `<div class="empty">${empty}</div>`)}</main>
+      <main class="list">${addButton}${orderButton}${orderFoldersButton}${folders}${cards || (folders ? '' : `<div class="empty">${empty}</div>`)}</main>
       <div class="fab-wrap"><button class="fab" data-act="new">${I('plus')} Новый таймер</button></div>
     </div>`;
   }
 
-  function renderOrder() {
+  function renderOrder(sortFolders) {
+    const cards = sortFolders ? F.map((f) => folderCard(f, true)) : timersIn(state.folderId).map((t) => timerCard(t, true));
     app.innerHTML = `<div class="screen order-screen">
       <header class="topbar"><button class="icon-btn" data-act="back" aria-label="Отменить изменение порядка">${I('back')}</button>
-        <h1>Порядок таймеров</h1></header>
+        <h1>${sortFolders ? 'Порядок папок' : 'Порядок таймеров'}</h1></header>
       <main class="list">
         <p class="order-hint">Удерживайте карточку и перетащите её на нужное место.</p>
-        <div class="order-items">${timersIn(state.folderId).map((t) => timerCard(t, true)).join('')}</div>
+        <div class="order-items">${cards.join('')}</div>
       </main>
       <div class="fab-wrap"><button class="fab" data-act="finishOrder">${I('check')} Готово</button></div>
     </div>`;
   }
 
-  // ---------- Перетаскивание таймеров ----------
+  // ---------- Перетаскивание карточек ----------
   let orderGesture = null;
   function liftOrderCard(gesture) {
     const { card, list, y } = gesture;
@@ -800,13 +818,14 @@
   });
   function saveOrder() {
     finishOrderGesture(true);
-    const current = timersIn(state.folderId);
-    const byId = new Map(current.map((t) => [t.id, t]));
+    const sortFolders = state.screen === 'orderFolders';
+    const current = sortFolders ? F : timersIn(state.folderId);
+    const byId = new Map(current.map((item) => [item.id, item]));
     const ordered = Array.from($('.order-items', app).children, (card) => byId.get(card.dataset.id));
-    if (ordered.some((t, i) => t !== current[i])) {
+    if (ordered.some((item, i) => item !== current[i])) {
       let i = 0;
-      const next = T.map((t) => byId.has(t.id) ? ordered[i++] : t);
-      if (!saveLibrary(next)) return;
+      const timers = sortFolders ? T : T.map((t) => byId.has(t.id) ? ordered[i++] : t);
+      if (!saveLibrary(timers, sortFolders ? ordered : F)) return;
       toast('Порядок сохранён');
     }
     leave();
@@ -838,8 +857,8 @@
   }
   const dRow = (label, path, min, kind, hint) => row(label, stepper('D', path, 'dur', min, DMAX, label), hint, kind);
   const nRow = (label, path, min, max, hint) => row(label, stepper('D', path, 'num', min, max, label), hint);
-  function switchHTML(root, path, on) {
-    return `<label class="switch"><input type="checkbox" data-switch="${root}:${path}" ${on ? 'checked' : ''}><span></span></label>`;
+  function switchHTML(root, path, on, label = '') {
+    return `<label class="switch"><input type="checkbox" data-switch="${root}:${path}" ${on ? 'checked' : ''}${label ? ` aria-label="${esc(label)}"` : ''}><span></span></label>`;
   }
 
   function editFields() {
@@ -924,57 +943,99 @@
   function updSummary() { const el = $('#sum'); if (el) el.innerHTML = summaryHTML(); }
 
   // ---------- Настройки ----------
+  const SETTINGS_SECTIONS = [
+    [
+      { id: 'sound', title: 'Звук и вибрация', icon: 'vol', hint: 'Громкость, сигнал при старте и вспышка' },
+      { id: 'preSignal', title: 'Предварительный сигнал', icon: 'emom', hint: 'Предупреждение до конца фазы' },
+      { id: 'phases', title: 'Сигналы фаз', icon: 'rounds', hint: 'Смена фаз и конец тренировки' }
+    ],
+    [
+      { id: 'display', title: 'Экран', icon: 'screen', hint: 'Тема, размер текста и фон фазы' },
+      { id: 'training', title: 'На тренировке', icon: 'stopwatch', hint: 'Удержание экрана и подтверждение остановки' }
+    ],
+    [{ id: 'data', title: 'Данные', icon: 'restore', hint: 'Резервные копии и шаблоны' }]
+  ];
+
   function renderSettings() {
-    const segBtns = (key, opts) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button class="${S[key] == v ? 'on' : ''}" data-act="setOpt" data-k="${key}" data-v="${v}">${l}</button>`).join('')}</div>`;
-    const sw = (label, key, hint) => row(label, switchHTML('S', key, S[key]), hint);
-    const wlOk = 'wakeLock' in navigator;
-    app.innerHTML = `<div class="screen">
-      <header class="topbar"><button class="icon-btn" data-act="back" aria-label="Назад">${I('back')}</button><h1>Настройки</h1></header>
-      <main class="form">
-        <div class="group-title">Предварительный сигнал</div>
+    const section = SETTINGS_SECTIONS.flat().find((entry) => entry.id === state.settingsSection);
+    const content = section ? settingsContent(section.id) : `
+      <nav class="settings-sections" aria-label="Разделы настроек">
+        ${SETTINGS_SECTIONS.map((group) => `<div class="group">${group.map(({ id, title, icon, hint }) =>
+          `<button class="btn-line settings-link" data-act="settingsSection" data-section="${id}">
+            ${I(icon)}<span>${esc(title)}<small>${esc(hint)}</small></span>${I('fwd')}
+          </button>`).join('')}</div>`).join('')}
+      </nav>
+      <p class="settings-note">Спорт-таймер ${APP_VERSION}</p>`;
+    app.innerHTML = `<div class="screen settings-screen">
+      <header class="topbar"><button class="icon-btn" data-act="back" aria-label="Назад">${I('back')}</button>
+        <h1>${esc(section?.title ?? 'Настройки')}</h1></header>
+      <main class="form settings-form">${content}</main>
+    </div>`;
+  }
+
+  function settingsContent(section) {
+    const sw = (label, key, hint) => row(label, switchHTML('S', key, S[key], label), hint);
+    const options = (label, key, choices, hint) => `<div class="row row-col"><div class="lbl">${esc(label)}${hint ? `<small>${esc(hint)}</small>` : ''}</div>
+      <div class="seg" role="group" aria-label="${esc(label)}">${choices.map(([value, text]) =>
+        `<button class="${S[key] === value ? 'on' : ''}" aria-pressed="${S[key] === value}" data-act="setOpt" data-k="${key}" data-v="${value}">${esc(text)}</button>`).join('')}</div></div>`;
+
+    switch (section) {
+      case 'sound':
+        return `<div class="group">
+          ${sw('Звук', 'sound')}
+          <div class="row row-col"><div class="lbl">Громкость сигнала</div><input class="range" type="range" min="0.1" max="1" step="0.05" value="${S.volume}" data-range="volume" aria-label="Громкость"></div>
+          <div class="row row-col"><div class="lbl">Проверить сигнал</div><div class="seg" role="group" aria-label="Проверить сигнал">
+            <button data-act="test" data-v="short">Короткий</button><button data-act="test" data-v="long">Длинный</button></div></div>
+        </div>
         <div class="group">
+          ${options('Сигнал при нажатии «Старт»', 'startSound', PATTERNS, 'Когда таймер начинается с подготовки или разминки. Если сразу идёт работа, звучит «Начало работы»')}
+          ${S.startSound !== 'off' ? sw('И при продолжении после паузы', 'startOnResume') : ''}
+        </div>
+        <div class="group">
+          ${sw('Вибрация', 'vibrate')}
+          ${sw('Вспышка экрана при сигнале', 'flash')}
+        </div>`;
+      case 'preSignal':
+        return `<div class="group">
           ${row('Сигнал за', stepper('S', 'preSignal', 'num', 0, 60, 'Предсигнал, секунд', 'с'), 'До окончания фазы · 0 — выключен')}
           ${sw('Перед концом работы', 'preWork', 'Работа, разминка, заминка')}
           ${sw('Перед концом отдыха', 'preRest', 'Отдых и подготовка')}
           ${sw('Сигнал на середине работы', 'halfway', 'Для фаз от 30 секунд')}
         </div>
-        <p style="margin:0 8px;color:var(--muted);font-size:.95rem">Короткий «пик» за заданное число секунд до конца фазы. В каждом шаблоне предсигнал можно задать свой.</p>
-        <div class="group-title">Звуки смены фаз</div>
-        <div class="group">
-          <div class="row row-col"><div class="lbl">Начало работы<small>Отдых или подготовка закончились — пора работать</small></div>${segBtns('sndWorkStart', PATTERNS)}</div>
-          <div class="row row-col"><div class="lbl">Конец работы<small>Раунд закончился — отдых</small></div>${segBtns('sndWorkEnd', PATTERNS)}</div>
-          <div class="row row-col"><div class="lbl">Конец тренировки</div>${segBtns('sndFinish', PATTERNS)}</div>
-          ${sw('Отсчёт 3-2-1 перед началом работы', 'count3', 'Три коротких «пик» в последние секунды отдыха')}
+        <p class="settings-note">В каждом таймере можно задать свой предсигнал.</p>`;
+      case 'phases':
+        return `<div class="group">
+          ${options('Начало работы', 'sndWorkStart', PATTERNS)}
+          ${options('Конец работы', 'sndWorkEnd', PATTERNS)}
+          ${options('Конец тренировки', 'sndFinish', PATTERNS)}
+          ${sw('Отсчёт 3-2-1 перед началом работы', 'count3', 'Три коротких сигнала в последние секунды отдыха')}
         </div>
-        <p style="margin:0 8px;color:var(--muted);font-size:.95rem">Нажмите на вариант — он прозвучит. Остальные смены фаз (подготовка → разминка и т. п.) — длинный сигнал.</p>
-        <div class="group-title">Звук и вибрация</div>
-        <div class="group">
-          ${sw('Звук', 'sound')}
-          <div class="row row-col"><div class="lbl">Громкость сигнала</div><input class="range" type="range" min="0.1" max="1" step="0.05" value="${S.volume}" data-range="volume" aria-label="Громкость"></div>
-          <div class="row"><div class="lbl">Проверить</div><div class="seg" style="flex:none"><button data-act="test" data-v="short">Короткий</button><button data-act="test" data-v="long">Длинный</button></div></div>
-          <div class="row row-col"><div class="lbl">Сигнал при нажатии «Старт»<small>Когда таймер начинается с подготовки или разминки. Если сразу идёт работа — звучит «Начало работы»</small></div>${segBtns('startSound', PATTERNS)}</div>
-          ${S.startSound !== 'off' ? sw('И при продолжении после паузы', 'startOnResume') : ''}
-          ${sw('Вибрация', 'vibrate')}
-          ${sw('Вспышка экрана при сигнале', 'flash')}
-        </div>
-        <div class="group-title">Экран</div>
-        <div class="group">
-          <div class="row row-col"><div class="lbl">Тема</div>${segBtns('theme', [['auto', 'Как в системе'], ['light', 'Светлая'], ['dark', 'Тёмная']])}</div>
-          <div class="row row-col"><div class="lbl">Размер текста</div>${segBtns('textScale', [[1, 'Обычный'], [1.15, 'Крупный'], [1.3, 'Очень крупный']])}</div>
-          ${sw('Цветной фон фазы', 'phaseBg', 'Весь экран окрашивается: работа, отдых… Видно издалека')}
-          <div class="row row-col"><div class="lbl">Не гасить экран<small>${wlOk ? 'Поддерживается этим браузером' : 'Этот браузер не умеет удерживать экран. Откройте в Chrome'}</small></div>${segBtns('keepAwake', [['always', 'Всё время в приложении'], ['run', 'Только на тренировке']])}</div>
+        <p class="settings-note">Нажмите на вариант, чтобы прослушать его. При остальных сменах фаз звучит длинный сигнал.</p>`;
+      case 'display':
+        return `<div class="group">
+          ${options('Тема', 'theme', [['auto', 'Как в системе'], ['light', 'Светлая'], ['dark', 'Тёмная']])}
+          ${options('Размер текста', 'textScale', [[1, 'Обычный'], [1.15, 'Крупный'], [1.3, 'Очень крупный']])}
+          ${sw('Цветной фон фазы', 'phaseBg', 'Весь экран окрашивается в цвет работы, отдыха или другой фазы')}
+        </div>`;
+      case 'training':
+        return `<div class="group">
+          ${options('Не гасить экран', 'keepAwake', [['always', 'Всё время в приложении'], ['run', 'Только на тренировке']],
+            'wakeLock' in navigator ? '' : 'Этот браузер не умеет удерживать экран. Откройте в Chrome')}
           ${sw('Спрашивать перед остановкой', 'confirmStop', 'Защита от случайного нажатия')}
-        </div>
-        <div class="group-title">Данные</div>
+        </div>`;
+      case 'data':
+        return `<div class="group-title">Резервные копии</div>
         <div class="group">
           <button class="btn-line" data-act="exportAll">${I('download')}<span>Сохранить копию в файл<small>Таймеры, папки и настройки · в «Загрузки»</small></span></button>
           <button class="btn-line" data-act="shareAll">${I('share')}<span>Отправить копию<small>Например, на Яндекс Диск или в мессенджер</small></span></button>
           <button class="btn-line" data-act="import">${I('upload')}<span>Загрузить из файла<small>Восстановить копию или добавить таймеры</small></span></button>
-          <button class="btn-line" data-act="restorePresets">${I('restore')}<span>Вернуть стандартные шаблоны<small>Добавит недостающие, ваши не тронет</small></span></button>
         </div>
-        <p style="margin:6px 8px;color:var(--muted);font-size:.9rem">Спорт-таймер ${APP_VERSION}. Все данные хранятся только на этом телефоне.</p>
-      </main>
-    </div>`;
+        <div class="group-title">Шаблоны</div>
+        <div class="group">
+          <button class="btn-line" data-act="restorePresets">${I('restore')}<span>Вернуть стандартные шаблоны<small>Добавит недостающие шаблоны</small></span></button>
+        </div>
+        <p class="settings-note">Таймеры, папки и настройки хранятся на этом устройстве.</p>`;
+    }
   }
 
   // ---------- Тренировка ----------
@@ -1099,12 +1160,15 @@
   function addReadyTimer() {
     const folderId = state.folderId;
     const sources = [{ id: null, name: 'Общий список' }, ...F.filter((f) => f.id !== folderId)];
-    const items = sources.flatMap((source) => timersIn(source.id).map((t) => ({
-      icon: t.type, label: t.name, hint: `${TYPES[t.type].name} · ${source.name}`,
-      act: () => { if (moveTimer(t, folderId)) toast('Таймер добавлен в папку'); }
-    })));
-    if (!items.length) { toast('В общем списке и других папках нет таймеров'); return; }
-    sheet('Добавить готовый таймер', items);
+    const groups = sources.map((source) => ({
+      title: source.name,
+      items: timersIn(source.id).map((t) => ({
+        icon: t.type, label: t.name, hint: TYPES[t.type].name,
+        act: () => { if (moveTimer(t, folderId)) toast('Таймер добавлен в папку'); }
+      }))
+    })).filter((group) => group.items.length);
+    if (!groups.length) { toast('В общем списке и других папках нет таймеров'); return; }
+    sheet('Добавить готовый таймер', groups, true);
   }
   function moveMenu(t) {
     const destinations = [{ id: null, name: 'Общий список', icon: 'back' },
@@ -1119,20 +1183,26 @@
     const t = T.find((x) => x.id === id);
     if (!t) return;
     sheet(t.name, [
-      { icon: 'edit', label: 'Изменить', act: () => openEditor(t, false) },
-      { icon: 'copy', label: 'Дублировать', act: () => {
-        const c = clone(t);
-        c.id = uid(); c.name = t.name + ' (копия)'; c.created = c.updated = Date.now();
-        const next = T.slice();
-        next.splice(T.indexOf(t) + 1, 0, c);
-        if (saveLibrary(next)) { renderHome(); toast('Копия создана'); }
-      } },
-      { icon: 'folder', label: t.folderId ? 'Переместить' : 'Переместить в папку', act: () => moveMenu(t) },
-      { icon: 'share', label: 'Отправить этот таймер', hint: 'Файлом — можно открыть на другом телефоне', act: () => shareFile([t], false) },
-      { icon: 'trash', label: 'Удалить', danger: true, act: () => confirmBox('Удалить таймер?', `«${t.name}» будет удалён.`, 'Удалить', () => {
-        if (saveLibrary(T.filter((x) => x.id !== id))) { renderHome(); toast('Удалено'); }
-      }, true) }
-    ]);
+      { title: 'Таймер', items: [
+        { icon: 'edit', label: 'Изменить', act: () => openEditor(t, false) },
+        { icon: 'copy', label: 'Дублировать', act: () => {
+          const c = clone(t);
+          c.id = uid(); c.name = t.name + ' (копия)'; c.created = c.updated = Date.now();
+          const next = T.slice();
+          next.splice(T.indexOf(t) + 1, 0, c);
+          if (saveLibrary(next)) { renderHome(); toast('Копия создана'); }
+        } }
+      ] },
+      { title: 'Папки и обмен', items: [
+        { icon: 'folder', label: t.folderId ? 'Переместить' : 'Переместить в папку', act: () => moveMenu(t) },
+        { icon: 'share', label: 'Отправить этот таймер', hint: 'Файлом для другого устройства', act: () => shareFile([t], false) }
+      ] },
+      { items: [
+        { icon: 'trash', label: 'Удалить', danger: true, act: () => confirmBox('Удалить таймер?', `«${t.name}» будет удалён.`, 'Удалить', () => {
+          if (saveLibrary(T.filter((x) => x.id !== id))) { renderHome(); toast('Удалено'); }
+        }, true) }
+      ] }
+    ], true);
   }
   function newMenu() {
     const tiles = Object.entries(TYPES).map(([k, v]) => `<button class="type-tile" data-act="pick" data-t="${k}">${I(k)}<b>${v.name}</b><span>${v.desc}</span></button>`).join('');
@@ -1386,12 +1456,14 @@
   // ---------- Нажатия ----------
   const ACT = {
     settings: () => go('settings'),
+    settingsSection: (el) => go('settings', state.folderId, el.dataset.section),
     new: newMenu,
     newFolder: () => newFolder(),
     openFolder: (el) => go('home', el.dataset.id),
     folderMenu,
     addReadyTimer,
     orderTimers: () => go('order'),
+    orderFolders: () => go('orderFolders'),
     finishOrder: saveOrder,
     start: (el) => { const t = T.find((x) => x.id === el.dataset.id); if (t) startRun(t); },
     menu: (el) => templateMenu(el.dataset.id),
