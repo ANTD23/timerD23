@@ -290,7 +290,8 @@ svg.i.fill { fill: currentColor; stroke: none; }
   background: var(--text); color: var(--bg); padding: 16px 22px; border-radius: 18px; font-size: 1.05rem; font-weight: 650;
   opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 80; max-width: calc(100% - 32px); text-align: center;
 }
-#toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+#toast.show.tappable { pointer-events: auto; }
 
 #flash { position: fixed; inset: 0; pointer-events: none; z-index: 70; opacity: 0; background: var(--text); }
 #flash.go { animation: flash .45s ease-out; }
@@ -419,6 +420,29 @@ button, .run, .digits, .ph-label, .topbar h1, .card { -webkit-user-select: none;
 .row.row-col .lbl { flex: none; }
 .card { cursor: pointer; }
 .card:active { transform: scale(.99); }
+
+/* Ручная сортировка таймеров */
+.order-entry {
+  display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px;
+  padding: 8px 16px; border-radius: 16px; background: var(--surface-2); font-weight: 700;
+}
+.order-entry .i { color: var(--accent); }
+.order-screen { overflow-anchor: none; }
+.order-screen .topbar h1 { font-size: 1.4rem; white-space: normal; }
+.order-hint { margin: 0; padding: 0 6px; color: var(--muted); }
+.order-items { display: flex; flex-direction: column; gap: 14px; }
+.order-card {
+  cursor: grab; touch-action: none; -webkit-touch-callout: none;
+  scroll-margin: 80px 0 calc(108px + env(safe-area-inset-bottom));
+}
+.order-card:active { transform: none; }
+.order-card:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.order-card .side { grid-row: auto; color: var(--muted); padding: 0 4px; }
+.order-placeholder { opacity: .35; }
+.order-ghost {
+  position: fixed; top: 0; z-index: 7; margin: 0; pointer-events: none;
+  outline: 2px solid var(--accent); box-shadow: 0 8px 28px rgba(0,0,0,.22);
+}
 .run.ready .ctl.main { animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ph) 55%, transparent); } 50% { box-shadow: 0 0 0 18px transparent; } }
 .seg button.on { background: var(--accent); color: var(--on-accent); box-shadow: none; }

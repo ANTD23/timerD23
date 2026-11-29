@@ -1,6 +1,6 @@
 // Service worker: работа без интернета.
 // При каждом обновлении файлов меняйте номер версии ниже.
-const CACHE = 'sport-timer-v1.1.0';
+const CACHE = 'sport-timer-v1.1.1';
 const FILES = [
   './',
   './index.html',

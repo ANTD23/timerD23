@@ -1,7 +1,7 @@
 'use strict';
 /* Спорт-таймер — интервальный таймер (PWA). Без библиотек, данные хранятся только на телефоне. */
 (() => {
-  const APP_VERSION = '1.1.0';
+  const APP_VERSION = '1.1.1';
   const LS_SETTINGS = 'tmr.settings';
   const LS_TEMPLATES = 'tmr.templates';
   const LS_LIBRARY = 'tmr.library';
@@ -27,6 +27,7 @@
     up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
     down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
     order: '<path d="M8 19V5M4 9l4-4 4 4M16 5v14m-4-4 4 4 4-4"/>',
+    grip: '<path d="M5 7h14M5 12h14M5 17h14"/>',
     folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
     folderPlus: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v6m-3-3h6"/>',
     reset: '<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.6"/><path d="M4 4v4.6h4.6"/>',
@@ -531,6 +532,7 @@
       }
     }
     allowPop = false;
+    if (state.screen === 'order') finishOrderGesture(false);
     if (state.screen === 'run' && RUN) { cancelAnimationFrame(RUN.raf); Snd.cancel(); RUN = null; }
     state.screen = (e.state && e.state.screen) || 'home';
     state.folderId = F.some((f) => f.id === e.state?.folderId) ? e.state.folderId : null;
@@ -572,6 +574,7 @@
     const el = $('#toast');
     el.textContent = msg;
     el.onclick = onTap ? () => { el.classList.remove('show'); onTap(); } : null;
+    el.classList.toggle('tappable', !!onTap);
     el.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.remove('show'), ms);
@@ -610,6 +613,7 @@
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#000';
     if (state.screen === 'home') renderHome();
+    else if (state.screen === 'order') renderOrder();
     else if (state.screen === 'edit') renderEdit();
     else if (state.screen === 'settings') renderSettings();
     else if (state.screen === 'run') renderRun();
@@ -618,18 +622,25 @@
   // ---------- Главная ----------
   const timersIn = (folderId) => T.filter((t) => (t.folderId ?? null) === folderId);
 
+  function timerCard(t, sorting = false) {
+    const c = compile(t);
+    const side = sorting ? I('grip')
+      : `<button class="play-btn" data-act="start" data-id="${t.id}" aria-label="Старт: ${esc(t.name)}">${I('play')}</button>
+        <button class="more-btn" data-act="menu" data-id="${t.id}" aria-label="Действия">${I('more')}</button>`;
+    return `<article class="card${sorting ? ' order-card' : ''}" data-id="${t.id}"
+      ${sorting ? `tabindex="0" aria-label="${esc(t.name)}" aria-keyshortcuts="ArrowUp ArrowDown"` : 'data-act="start"'}>
+      <div><div class="badge">${esc(TYPES[t.type].name)}</div><div class="name">${esc(t.name)}</div>
+        <div class="meta">${esc(summaryText(t))}${c.mode === 'seq' ? ` · <span class="total">${fmt(c.total)}</span>` : ''}</div></div>
+      <div class="side">${side}</div>
+      ${stripHTML(c)}
+    </article>`;
+  }
   function renderHome() {
     const folder = F.find((f) => f.id === state.folderId);
-    const cards = timersIn(folder?.id ?? null).map((t) => {
-      const c = compile(t);
-      return `<article class="card" data-act="start" data-id="${t.id}">
-        <div><div class="badge">${esc(TYPES[t.type].name)}</div><div class="name">${esc(t.name)}</div>
-          <div class="meta">${esc(summaryText(t))}${c.mode === 'seq' ? ` · <span class="total">${fmt(c.total)}</span>` : ''}</div></div>
-        <div class="side"><button class="play-btn" data-act="start" data-id="${t.id}" aria-label="Старт: ${esc(t.name)}">${I('play')}</button>
-          <button class="more-btn" data-act="menu" data-id="${t.id}" aria-label="Действия">${I('more')}</button></div>
-        ${stripHTML(c)}
-      </article>`;
-    }).join('');
+    const timers = timersIn(folder?.id ?? null);
+    const cards = timers.map((t) => timerCard(t)).join('');
+    const orderButton = timers.length > 1
+      ? `<button class="order-entry" data-act="orderTimers">${I('order')} Порядок таймеров</button>` : '';
     const folders = folder ? '' : F.map((f) => {
       const n = timersIn(f.id).length;
       return `<button class="folder-card" data-act="openFolder" data-id="${f.id}">${I('folder')}
@@ -643,9 +654,147 @@
     const empty = folder ? 'Папка пуста.' : 'Пока нет ни одного таймера. Нажмите «Новый таймер».';
     app.innerHTML = `<div class="screen">
       <header class="topbar">${header}</header>
-      <main class="list">${folders}${cards || (folders ? '' : `<div class="empty">${empty}</div>`)}</main>
+      <main class="list">${orderButton}${folders}${cards || (folders ? '' : `<div class="empty">${empty}</div>`)}</main>
       <div class="fab-wrap"><button class="fab" data-act="new">${I('plus')} Новый таймер</button></div>
     </div>`;
+  }
+
+  function renderOrder() {
+    app.innerHTML = `<div class="screen order-screen">
+      <header class="topbar"><button class="icon-btn" data-act="back" aria-label="Отменить изменение порядка">${I('back')}</button>
+        <h1>Порядок таймеров</h1></header>
+      <main class="list">
+        <p class="order-hint">Удерживайте карточку и перетащите её на нужное место.</p>
+        <div class="order-items">${timersIn(state.folderId).map((t) => timerCard(t, true)).join('')}</div>
+      </main>
+      <div class="fab-wrap"><button class="fab" data-act="finishOrder">${I('check')} Готово</button></div>
+    </div>`;
+  }
+
+  // ---------- Перетаскивание таймеров ----------
+  let orderGesture = null;
+  function liftOrderCard(gesture) {
+    const { card, list, y } = gesture;
+    const bounds = card.getBoundingClientRect();
+    const ghost = card.cloneNode(true);
+    ghost.removeAttribute('tabindex');
+    ghost.removeAttribute('data-id');
+    ghost.classList.add('order-ghost');
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.style.left = bounds.left + 'px';
+    ghost.style.width = bounds.width + 'px';
+    gesture.ghost = ghost;
+    gesture.offset = y - bounds.top;
+    gesture.height = bounds.height;
+    gesture.documentY = y + window.scrollY;
+    gesture.topEdge = $('.topbar', app).getBoundingClientRect().bottom + 48;
+    gesture.bottomEdge = $('.fab', app).getBoundingClientRect().top - 48;
+    card.classList.add('order-placeholder');
+    list.after(ghost);
+
+    function frame() {
+      if (orderGesture !== gesture) return;
+      positionOrderCard(gesture, true);
+      gesture.frame = requestAnimationFrame(frame);
+    }
+    frame();
+  }
+  function positionOrderCard(gesture, autoScroll) {
+    const { card, ghost, list, y, offset } = gesture;
+    if (autoScroll && Math.abs(y - gesture.startY) > 8) {
+      const edge = Math.max(0, y - gesture.bottomEdge) - Math.max(0, gesture.topEdge - y);
+      if (edge) window.scrollBy(0, clamp(Math.round(edge / 3), -20, 20));
+    }
+    const documentY = y + window.scrollY;
+    const direction = Math.sign(documentY - gesture.documentY);
+    gesture.documentY = documentY;
+    const top = y - offset;
+    ghost.style.transform = `translateY(${top}px)`;
+    if (!direction) return;
+
+    const center = top + gesture.height / 2;
+    const sibling = direction < 0 ? 'previousElementSibling' : 'nextElementSibling';
+    for (let other = card[sibling]; other; other = card[sibling]) {
+      const box = other.getBoundingClientRect();
+      if (direction * (center - (box.top + box.height / 2)) <= 0) break;
+      list.insertBefore(card, direction < 0 ? other : other.nextElementSibling);
+    }
+  }
+  function finishOrderGesture(keepPosition) {
+    const gesture = orderGesture;
+    if (!gesture) return;
+    orderGesture = null;
+    clearTimeout(gesture.hold);
+    cancelAnimationFrame(gesture.frame);
+    if (gesture.ghost) {
+      if (!keepPosition) gesture.list.insertBefore(gesture.card, gesture.originalNext);
+      gesture.ghost.remove();
+      gesture.card.classList.remove('order-placeholder');
+    }
+    if (gesture.list.hasPointerCapture(gesture.pointerId)) gesture.list.releasePointerCapture(gesture.pointerId);
+  }
+  app.addEventListener('pointerdown', (e) => {
+    const card = e.target.closest('.order-items > .order-card');
+    if (!card || orderGesture || !e.isPrimary || e.button !== 0) return;
+    const list = card.parentElement;
+    const gesture = {
+      card, list, pointerId: e.pointerId, originalNext: card.nextElementSibling,
+      startX: e.clientX, startY: e.clientY, y: e.clientY, frame: 0
+    };
+    orderGesture = gesture;
+    list.setPointerCapture(e.pointerId);
+    gesture.hold = setTimeout(() => liftOrderCard(gesture), 400);
+  });
+  app.addEventListener('pointermove', (e) => {
+    const gesture = orderGesture;
+    if (gesture?.pointerId !== e.pointerId) return;
+    const previousY = gesture.y;
+    if (!gesture.ghost && !gesture.scrolling &&
+        Math.hypot(e.clientX - gesture.startX, e.clientY - gesture.startY) > 8) {
+      clearTimeout(gesture.hold);
+      if (e.pointerType === 'mouse') liftOrderCard(gesture);
+      else gesture.scrolling = true;
+    }
+    gesture.y = e.clientY;
+    if (gesture.scrolling) window.scrollBy(0, previousY - gesture.y);
+  });
+  app.addEventListener('pointerup', (e) => {
+    const gesture = orderGesture;
+    if (gesture?.pointerId !== e.pointerId) return;
+    if (gesture.ghost) {
+      gesture.y = e.clientY;
+      positionOrderCard(gesture, false);
+    }
+    finishOrderGesture(true);
+  });
+  for (const event of ['pointercancel', 'lostpointercapture']) {
+    app.addEventListener(event, (e) => {
+      if (orderGesture?.pointerId === e.pointerId) finishOrderGesture(false);
+    });
+  }
+  app.addEventListener('keydown', (e) => {
+    const card = e.target.closest('.order-items > .order-card');
+    if (!card || orderGesture || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    const up = e.key === 'ArrowUp';
+    const other = up ? card.previousElementSibling : card.nextElementSibling;
+    if (!other) return;
+    card.parentElement.insertBefore(card, up ? other : other.nextElementSibling);
+    card.focus({ preventScroll: true });
+    card.scrollIntoView({ block: 'nearest' });
+  });
+  function saveOrder() {
+    finishOrderGesture(true);
+    const current = timersIn(state.folderId);
+    const byId = new Map(current.map((t) => [t.id, t]));
+    const ordered = Array.from($('.order-items', app).children, (card) => byId.get(card.dataset.id));
+    if (ordered.some((t, i) => t !== current[i])) {
+      let i = 0;
+      const next = T.map((t) => byId.has(t.id) ? ordered[i++] : t);
+      if (!saveLibrary(next)) return;
+      toast('Порядок сохранён');
+    }
+    leave();
   }
 
   // ---------- Редактор ----------
@@ -926,24 +1075,11 @@
         }, true) }
     ]);
   }
-  function moveTimer(t, folderId, beforeId = null) {
-    const next = T.filter((x) => x.id !== t.id);
-    const position = beforeId === null ? next.length : next.findIndex((x) => x.id === beforeId);
-    if (position < 0) return false;
-    next.splice(position, 0, { ...t, folderId });
+  function moveTimer(t, folderId) {
+    const next = [...T.filter((x) => x.id !== t.id), { ...t, folderId }];
     if (!saveLibrary(next)) return false;
     renderHome();
     return true;
-  }
-  function orderMenu(t) {
-    const folderId = t.folderId ?? null;
-    const peers = timersIn(folderId);
-    const current = peers.indexOf(t);
-    peers.splice(current, 1);
-    const places = peers.map((x, i) => ({ label: `${i + 1}. Перед «${x.name}»`, act: () => moveTimer(t, folderId, x.id) }));
-    places.push({ label: `${peers.length + 1}. В конец списка`, act: () => moveTimer(t, folderId) });
-    places.splice(current, 1);
-    sheet('Выбрать позицию', places);
   }
   function moveMenu(t) {
     const destinations = [{ id: null, name: 'Общий список', icon: 'back' },
@@ -957,8 +1093,6 @@
   function templateMenu(id) {
     const t = T.find((x) => x.id === id);
     if (!t) return;
-    const reorder = timersIn(t.folderId ?? null).length > 1
-      ? [{ icon: 'order', label: 'Изменить порядок', act: () => orderMenu(t) }] : [];
     sheet(t.name, [
       { icon: 'edit', label: 'Изменить', act: () => openEditor(t, false) },
       { icon: 'copy', label: 'Дублировать', act: () => {
@@ -968,7 +1102,6 @@
         next.splice(T.indexOf(t) + 1, 0, c);
         if (saveLibrary(next)) { renderHome(); toast('Копия создана'); }
       } },
-      ...reorder,
       { icon: 'folder', label: t.folderId ? 'Переместить' : 'Переместить в папку', act: () => moveMenu(t) },
       { icon: 'share', label: 'Отправить этот таймер', hint: 'Файлом — можно открыть на другом телефоне', act: () => shareFile([t], false) },
       { icon: 'trash', label: 'Удалить', danger: true, act: () => confirmBox('Удалить таймер?', `«${t.name}» будет удалён.`, 'Удалить', () => {
@@ -1201,7 +1334,7 @@
   }, true);
   document.addEventListener('pointercancel', stopHold, true);
   window.addEventListener('scroll', () => { if (holdBtn && !held) stopHold(); }, { passive: true });
-  document.addEventListener('contextmenu', (e) => { if (e.target.closest('.pm')) e.preventDefault(); });
+  document.addEventListener('contextmenu', (e) => { if (e.target.closest('.pm, .order-card')) e.preventDefault(); });
 
   // ---------- Поля ввода ----------
   document.addEventListener('input', (e) => {
@@ -1232,6 +1365,8 @@
     newFolder: () => newFolder(),
     openFolder: (el) => go('home', el.dataset.id),
     folderMenu,
+    orderTimers: () => go('order'),
+    finishOrder: saveOrder,
     start: (el) => { const t = T.find((x) => x.id === el.dataset.id); if (t) startRun(t); },
     menu: (el) => templateMenu(el.dataset.id),
     back: () => history.back(),
