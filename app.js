@@ -1,7 +1,7 @@
 'use strict';
 /* Спорт-таймер — интервальный таймер (PWA). Без библиотек, данные хранятся только на телефоне. */
 (() => {
-  const APP_VERSION = '1.1.2';
+  const APP_VERSION = '1.1.3';
   const LS_SETTINGS = 'tmr.settings';
   const LS_TEMPLATES = 'tmr.templates';
   const LS_LIBRARY = 'tmr.library';
@@ -508,6 +508,12 @@
 
   /* ================= Навигация ================= */
   const state = { screen: 'home', folderId: null, draft: null, isNew: false, dirty: false };
+  let updateReady = false;
+  function reloadAfterUpdate() {
+    if (!updateReady || document.hidden || layerOpen || !['home', 'settings'].includes(state.screen)) return;
+    updateReady = false;
+    location.reload();
+  }
   const locationState = () => ({ screen: state.screen, folderId: state.folderId });
   history.replaceState(locationState(), '');
   function go(screen, folderId = state.folderId) {
@@ -521,8 +527,14 @@
   let allowPop = false;
   function leave() { allowPop = true; history.back(); }
   window.addEventListener('popstate', (e) => {
-    if (skipPop > 0) { skipPop--; const w = popWaiters.shift(); if (w) w(); return; }
-    if (layerOpen) { layer.innerHTML = ''; layerActs = {}; layerOpen = false; return; }
+    if (skipPop > 0) {
+      skipPop--;
+      const w = popWaiters.shift();
+      if (w) w();
+      if (updateReady) setTimeout(reloadAfterUpdate, 0);
+      return;
+    }
+    if (layerOpen) { layer.innerHTML = ''; layerActs = {}; layerOpen = false; reloadAfterUpdate(); return; }
     if (!allowPop) {
       if (state.screen === 'run' && RUN && !RUN.done && RUN.started && (RUN.running || RUN.base > 0)) {
         history.pushState(locationState(), ''); askStop(); return;
@@ -617,6 +629,7 @@
     else if (state.screen === 'edit') renderEdit();
     else if (state.screen === 'settings') renderSettings();
     else if (state.screen === 'run') renderRun();
+    reloadAfterUpdate();
   }
 
   // ---------- Главная ----------
@@ -1486,17 +1499,18 @@
   document.addEventListener('pointerdown', () => { if (!wl) wake(); }, { passive: true });
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js').then((reg) => {
-      const ask = (w) => toast('Есть новая версия — нажмите, чтобы обновить', 12000, () => w.postMessage('skipWaiting'));
-      if (reg.waiting && navigator.serviceWorker.controller) ask(reg.waiting);
-      reg.addEventListener('updatefound', () => {
-        const w = reg.installing;
-        w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) ask(w); });
+    let hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController) { updateReady = true; reloadAfterUpdate(); }
+      hadController = !!navigator.serviceWorker.controller;
+    });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      const checkUpdate = () => { if (navigator.serviceWorker.controller) reg.update().catch(() => {}); };
+      window.addEventListener('online', checkUpdate);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) { reloadAfterUpdate(); checkUpdate(); }
       });
     }).catch(() => {});
-    let reloaded = false;
-    const hadController = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded && !RUN) { reloaded = true; location.reload(); } });
   }
 
   // для проверки

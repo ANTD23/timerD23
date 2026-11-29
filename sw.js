@@ -1,6 +1,9 @@
 // Service worker: работа без интернета.
-// При каждом обновлении файлов меняйте номер версии ниже.
-const CACHE = 'sport-timer-v1.1.2';
+// VERSION должна совпадать с APP_VERSION в app.js.
+const VERSION = '1.1.3';
+const CACHE_PREFIX = 'sport-timer-v';
+const CACHE = CACHE_PREFIX + VERSION;
+const cacheOptions = { cacheName: CACHE, ignoreSearch: true };
 const FILES = [
   './',
   './index.html',
@@ -19,30 +22,38 @@ const FILES = [
   './icons/favicon-32.png'
 ];
 
-self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)));
-});
+async function installRelease() {
+  const cache = await caches.open(CACHE);
+  await cache.addAll(FILES.map((path) => new Request(`${path}?v=${VERSION}`, { cache: 'reload' })));
+
+  // Публикация может прийти на серверы не одновременно. Сохраняем прежнюю версию,
+  // пока app.js для нового выпуска недоступен.
+  const app = await cache.match('./app.js', { ignoreSearch: true });
+  if (!app || !(await app.text()).includes(`const APP_VERSION = '${VERSION}';`)) {
+    await caches.delete(CACHE);
+    throw new Error('Версия app.js не совпадает с версией кэша');
+  }
+  await self.skipWaiting();
+}
+
+self.addEventListener('install', (e) => e.waitUntil(installRelease()));
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
-});
-
-self.addEventListener('message', (e) => {
-  if (e.data === 'skipWaiting') self.skipWaiting();
 });
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   e.respondWith(
-    caches.match(req, { ignoreSearch: true }).then((hit) => {
+    caches.match(req, cacheOptions).then((hit) => {
       if (hit) return hit;
       return fetch(req).catch(() =>
-        req.mode === 'navigate' ? caches.match('./index.html') : Response.error()
+        req.mode === 'navigate' ? caches.match('./index.html', cacheOptions) : Response.error()
       );
     })
   );
